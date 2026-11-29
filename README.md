@@ -26,10 +26,13 @@
 
 ---
 
-# SSD1309 128x64 OLED (7-pin SPI) — ssd1309.c / ssd1309.h
+# SSD1309 128x64 OLED — ssd1309.c / ssd1309.h (7-pin SPI or 4-pin I2C)
 
-Driver for the 128x64 OLED module with SSD1309 controller in 4-wire SPI mode,
-written for the AVR64DD32 of this project (CodeVisionAVR, `#include <avr64dd32.h>`).
+Driver for 128x64 OLED modules with the SSD1309 controller, in 4-wire SPI mode
+(default) or I2C mode, written for the AVR64DD32 of this project
+(CodeVisionAVR, `#include <avr64dd32.h>`). Switch interfaces with
+`#define SSD1309_USE_I2C` at the top of `ssd1309.h` (0 = SPI, 1 = I2C).
+A standalone test firmware lives in `oled_test/` (see below).
 
 ## Wiring (module pin -> AVR64DD32 pin)
 
@@ -85,3 +88,42 @@ oled_demo();      // optional boot test pattern
   This project is AVR64DD32 — do not use the AVR128DB64 header/pinout here.
 - **Mirrored horizontally**: use segment remap `0xA0` instead of `0xA1`.
   **Flipped vertically**: use COM scan `0xC0` instead of `0xC8`.
+
+## Standalone test project — `oled_test/`
+
+`oled_test/main.c` is a separate, self-contained CodeVisionAVR project firmware
+(boot test pattern + moving-bar animation) so you can test the OLED without
+touching the heating-controller application. To build it:
+
+1. In CodeVisionAVR: File → New → Project, chip = **AVR64DD32**.
+2. Project → Configure → C Compiler → Clock: `4000000` with factory fuses
+   (or copy `clock_init.c/h` into the project and set `16000000`).
+3. Add `oled_test/main.c` and `../ssd1309.c` to the project files.
+4. Build, then program the board via its onboard PKOB debugger
+   (MPLAB X / Microchip Studio), same as the main project.
+
+`oled_test/main.c` calls `ssd1309_init()` then `oled_demo()`, then loops a
+simple animation: draw into `oled_fb`, call `ssd1309_flush()`, `delay_ms()`.
+
+## 4-pin I2C variant (same SSD1309 controller)
+
+If your second screen is the 4-pin I2C version (GND, VCC, SCL, SDA):
+
+1. In `ssd1309.h` set `#define SSD1309_USE_I2C 1`.
+2. Wiring: SCL → PA2, SDA → PA3 (change `OLED_I2C_*` defines if needed),
+   I2C address `0x3C` (`SSD1309_I2C_ADDR`, use `0x3D` if SA0 is high).
+3. The driver then bit-bangs I2C on those pins (control bytes 0x00/0x80 for
+   commands, 0x40/0xC0 for data); the SPI code is compiled out.
+
+| OLED 4-pin | AVR64DD32 |
+|---|---|
+| GND | GND |
+| VCC | 5V (or 3V3 if 3.3 V-only) |
+| SCL | PA2 |
+| SDA | PA3 |
+
+Note: in the heating-controller firmware PA2/PA3 already carry the RTC on the
+hardware TWI0 bus — in that project either share that bus properly or move the
+OLED to other pins via the `OLED_I2C_*` defines. The 4-pin module has no RES
+pin, so I2C mode relies on the power-on reset (the init sequence + 100 ms delay
+covers the charge-pump ramp-up).

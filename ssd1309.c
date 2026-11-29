@@ -11,29 +11,158 @@ static flash unsigned char oled_logo[32] = {
     0x10,0x08, 0x20,0x04, 0x40,0x02, 0x80,0x01
 };
 
+static flash unsigned char oled_init_seq[] = {
+    0xFD,0x12,
+    0xAE,
+    0xD5,0x80,
+    0xA8,0x3F,
+    0xD3,0x00,
+    0x40,
+    0x8D,0x14,
+    0x20,0x02,
+    0xA1,
+    0xC8,
+    0xDA,0x12,
+    0x81,0xCF,
+    0xD9,0xF1,
+    0xDB,0x40,
+    0xA4,
+    0xA6,
+    0xAF
+};
+
+#if SSD1309_USE_I2C
+
+static void i2c_dly(void)
+{
+    delay_us(5);
+}
+
+static void i2c_scl_hi(void)
+{
+    OLED_I2C_SCL_PORT.DIRCLR = OLED_I2C_SCL_bm;
+}
+
+static void i2c_scl_lo(void)
+{
+    OLED_I2C_SCL_PORT.DIRSET = OLED_I2C_SCL_bm;
+    OLED_I2C_SCL_PORT.OUTCLR = OLED_I2C_SCL_bm;
+}
+
+static void i2c_sda_hi(void)
+{
+    OLED_I2C_SDA_PORT.DIRCLR = OLED_I2C_SDA_bm;
+}
+
+static void i2c_sda_lo(void)
+{
+    OLED_I2C_SDA_PORT.DIRSET = OLED_I2C_SDA_bm;
+    OLED_I2C_SDA_PORT.OUTCLR = OLED_I2C_SDA_bm;
+}
+
+static void i2c_start(void)
+{
+    i2c_sda_hi();
+    i2c_scl_hi();
+    i2c_dly();
+    i2c_sda_lo();
+    i2c_dly();
+    i2c_scl_lo();
+    i2c_dly();
+}
+
+static void i2c_stop(void)
+{
+    i2c_sda_lo();
+    i2c_dly();
+    i2c_scl_hi();
+    i2c_dly();
+    i2c_sda_hi();
+    i2c_dly();
+}
+
+static void i2c_write(unsigned char b)
+{
+    unsigned char i;
+    for (i = 0; i < 8; i++)
+    {
+        if (b & 0x80) i2c_sda_hi();
+        else          i2c_sda_lo();
+        b <<= 1;
+        i2c_dly();
+        i2c_scl_hi();
+        i2c_dly();
+        i2c_scl_lo();
+        i2c_dly();
+    }
+    i2c_sda_hi();
+    i2c_scl_hi();
+    i2c_dly();
+    i2c_scl_lo();
+    i2c_dly();
+}
+
+static void oled_hw_init(void)
+{
+    OLED_I2C_SCL_CTRL = PORT_PULLUPEN_bm;
+    OLED_I2C_SDA_CTRL = PORT_PULLUPEN_bm;
+    i2c_sda_hi();
+    i2c_scl_hi();
+    delay_ms(10);
+}
+
+static void oled_reset(void)
+{
+    delay_ms(50);
+}
+
+static void oled_write_cmd(unsigned char c)
+{
+    i2c_start();
+    i2c_write(SSD1309_I2C_ADDR << 1);
+    i2c_write(0x00);
+    i2c_write(c);
+    i2c_stop();
+}
+
+static void oled_write_cmd_block(flash unsigned char *p, unsigned char n)
+{
+    unsigned char i;
+    i2c_start();
+    i2c_write(SSD1309_I2C_ADDR << 1);
+    i2c_write(0x80);
+    for (i = 0; i < n; i++) i2c_write(p[i]);
+    i2c_stop();
+}
+
+static void oled_write_data(unsigned char d)
+{
+    i2c_start();
+    i2c_write(SSD1309_I2C_ADDR << 1);
+    i2c_write(0x40);
+    i2c_write(d);
+    i2c_stop();
+}
+
+static void oled_write_data_block(unsigned char *p, unsigned int n)
+{
+    unsigned int i;
+    i2c_start();
+    i2c_write(SSD1309_I2C_ADDR << 1);
+    i2c_write(0xC0);
+    for (i = 0; i < n; i++) i2c_write(p[i]);
+    i2c_stop();
+}
+
+#else
+
 static void oled_spi_xfer(unsigned char b)
 {
     SPI0.DATA = b;
     while ((SPI0.INTFLAGS & SPI_IF_bm) == 0) { }
 }
 
-void ssd1309_cmd(unsigned char c)
-{
-    OLED_CS_PORT.OUTCLR = OLED_CS_bm;
-    OLED_DC_PORT.OUTCLR = OLED_DC_bm;
-    oled_spi_xfer(c);
-    OLED_CS_PORT.OUTSET = OLED_CS_bm;
-}
-
-void ssd1309_data(unsigned char d)
-{
-    OLED_CS_PORT.OUTCLR = OLED_CS_bm;
-    OLED_DC_PORT.OUTSET = OLED_DC_bm;
-    oled_spi_xfer(d);
-    OLED_CS_PORT.OUTSET = OLED_CS_bm;
-}
-
-void ssd1309_init(void)
+static void oled_hw_init(void)
 {
     PORTMUX.SPIROUTEA = 0x00;
     OLED_SCK_PORT.DIRSET = OLED_SCK_bm;
@@ -48,27 +177,67 @@ void ssd1309_init(void)
     OLED_RES_PORT.OUTSET = OLED_RES_bm;
     SPI0.CTRLB = SPI_SSD_bm;
     SPI0.CTRLA = SPI_ENABLE_bm | SPI_MASTER_bm | SPI_PRESC_DIV4_gc | SPI_MODE_0_gc;
+}
+
+static void oled_reset(void)
+{
     OLED_RES_PORT.OUTCLR = OLED_RES_bm;
     delay_ms(20);
     OLED_RES_PORT.OUTSET = OLED_RES_bm;
     delay_ms(20);
-    ssd1309_cmd(0xFD); ssd1309_cmd(0x12);
-    ssd1309_cmd(0xAE);
-    ssd1309_cmd(0xD5); ssd1309_cmd(0x80);
-    ssd1309_cmd(0xA8); ssd1309_cmd(0x3F);
-    ssd1309_cmd(0xD3); ssd1309_cmd(0x00);
-    ssd1309_cmd(0x40);
-    ssd1309_cmd(0x8D); ssd1309_cmd(0x14);
-    ssd1309_cmd(0x20); ssd1309_cmd(0x02);
-    ssd1309_cmd(0xA1);
-    ssd1309_cmd(0xC8);
-    ssd1309_cmd(0xDA); ssd1309_cmd(0x12);
-    ssd1309_cmd(0x81); ssd1309_cmd(0xCF);
-    ssd1309_cmd(0xD9); ssd1309_cmd(0xF1);
-    ssd1309_cmd(0xDB); ssd1309_cmd(0x40);
-    ssd1309_cmd(0xA4);
-    ssd1309_cmd(0xA6);
-    ssd1309_cmd(0xAF);
+}
+
+static void oled_write_cmd(unsigned char c)
+{
+    OLED_CS_PORT.OUTCLR = OLED_CS_bm;
+    OLED_DC_PORT.OUTCLR = OLED_DC_bm;
+    oled_spi_xfer(c);
+    OLED_CS_PORT.OUTSET = OLED_CS_bm;
+}
+
+static void oled_write_cmd_block(flash unsigned char *p, unsigned char n)
+{
+    unsigned char i;
+    OLED_CS_PORT.OUTCLR = OLED_CS_bm;
+    OLED_DC_PORT.OUTCLR = OLED_DC_bm;
+    for (i = 0; i < n; i++) oled_spi_xfer(p[i]);
+    OLED_CS_PORT.OUTSET = OLED_CS_bm;
+}
+
+static void oled_write_data(unsigned char d)
+{
+    OLED_CS_PORT.OUTCLR = OLED_CS_bm;
+    OLED_DC_PORT.OUTSET = OLED_DC_bm;
+    oled_spi_xfer(d);
+    OLED_CS_PORT.OUTSET = OLED_CS_bm;
+}
+
+static void oled_write_data_block(unsigned char *p, unsigned int n)
+{
+    unsigned int i;
+    OLED_CS_PORT.OUTCLR = OLED_CS_bm;
+    OLED_DC_PORT.OUTSET = OLED_DC_bm;
+    for (i = 0; i < n; i++) oled_spi_xfer(p[i]);
+    OLED_CS_PORT.OUTSET = OLED_CS_bm;
+}
+
+#endif
+
+void ssd1309_cmd(unsigned char c)
+{
+    oled_write_cmd(c);
+}
+
+void ssd1309_data(unsigned char d)
+{
+    oled_write_data(d);
+}
+
+void ssd1309_init(void)
+{
+    oled_hw_init();
+    oled_reset();
+    oled_write_cmd_block(oled_init_seq, (unsigned char)sizeof(oled_init_seq));
     delay_ms(100);
     oled_clear();
     ssd1309_flush();
@@ -76,16 +245,13 @@ void ssd1309_init(void)
 
 void ssd1309_flush(void)
 {
-    unsigned char p, i;
+    unsigned char p;
     for (p = 0; p < 8; p++)
     {
-        ssd1309_cmd(0xB0 | p);
-        ssd1309_cmd(0x00);
-        ssd1309_cmd(0x10);
-        OLED_CS_PORT.OUTCLR = OLED_CS_bm;
-        OLED_DC_PORT.OUTSET = OLED_DC_bm;
-        for (i = 0; i < 128; i++) oled_spi_xfer(oled_fb[p*128 + i]);
-        OLED_CS_PORT.OUTSET = OLED_CS_bm;
+        oled_write_cmd(0xB0 | p);
+        oled_write_cmd(0x00);
+        oled_write_cmd(0x10);
+        oled_write_data_block(&oled_fb[p*128], 128);
     }
 }
 

@@ -3,6 +3,19 @@
 
 #include <avr64dd32.h>
 
+#ifndef SSD1309_USE_I2C
+#define SSD1309_USE_I2C   0
+#endif
+
+#define SSD1309_I2C_ADDR  0x3C
+
+#define OLED_I2C_SCL_PORT PORTA
+#define OLED_I2C_SCL_bm   PIN2_bm
+#define OLED_I2C_SCL_CTRL PORTA.PIN2CTRL
+#define OLED_I2C_SDA_PORT PORTA
+#define OLED_I2C_SDA_bm   PIN3_bm
+#define OLED_I2C_SDA_CTRL PORTA.PIN3CTRL
+
 #define OLED_SCK_PORT   PORTA
 #define OLED_SCK_bm     PIN6_bm
 #define OLED_MOSI_PORT  PORTA
